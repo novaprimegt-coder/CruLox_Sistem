@@ -87,8 +87,25 @@ html=html.replace('</body>',`<style id="crx-4516-spacing-performance">\n${uiCss}
 const baseline16=Buffer.from(html,'utf8');
 const expected16='af70d48809153edb675e6bcd1c658696e4cad2f470fb77dba272057a1b60ac3d';
 if(sha(baseline16)!==expected16)throw Error('CruLox V4.5.16 baseline integrity mismatch');
-const output=Buffer.from(patchOrbit(html),'utf8');
-if(output.length<=baseline16.length)throw Error('CruLox V4.5.17 orbit patch missing');
+let storefront=patchOrbit(html);
+if(Buffer.byteLength(storefront,'utf8')<=baseline16.length)throw Error('CruLox V4.5.17 orbit patch missing');
+// The storefront never authenticates administrative accounts. Preserve the
+// existing visual storefront and historical source-integrity checks while
+// disabling obsolete, browser-local administrative credential material.
+const disabledVerifier='-'.repeat(64); // never a SHA-256 hexadecimal digest
+for(const name of ['ADMIN_PASSWORD_HASH','NP_TEMP_ADMIN_HASH','ADMIN_HASH_V106','OWNER_PASSWORD_SHA256']){
+  const pattern=new RegExp("(const "+name+"\\s*=\\s*)[\"'][a-fA-F0-9]{64}[\"']", 'g');
+  if([...storefront.matchAll(pattern)].length!==1)throw Error('Legacy storefront verifier changed: '+name);
+  storefront=storefront.replace(pattern,(_,prefix)=>prefix+JSON.stringify(disabledVerifier));
+}
+function replaceStoreOnce(before,after){
+  if(storefront.split(before).length!==2)throw Error('Storefront isolation baseline changed');
+  storefront=storefront.replace(before,after);
+}
+replaceStoreOnce("if(temp&&norm(identity)===norm(temp.email)&&hash===temp.passwordHash)","if(false)");
+replaceStoreOnce("if(persisted?.active&&normId(persisted.email)===normId(ADMIN_EMAIL_V106))","if(false)");
+replaceStoreOnce("function lockStore(){","function lockStore(){\n    try {\n      for(const key of ['jm_digital_v1_admin_auth','np_admin_persist_v106']) localStorage.removeItem(key);\n      const localSession=JSON.parse(localStorage.getItem('jm_digital_v1_session')||'null');\n      if(localSession && ['admin','agent','owner'].includes(localSession.role)) localStorage.removeItem('jm_digital_v1_session');\n      if(typeof state!=='undefined' && state.session && ['admin','agent','owner'].includes(state.session.role)) state.session=null;\n    } catch(_error){}");
+const output=Buffer.from(storefront,'utf8');
 mkdirSync('dist',{recursive:true});
 writeFileSync('dist/index.html',output);
 console.log(`CruLox V4.5.17 generated, ${output.length} bytes, SHA-256 ${sha(output)}`);
