@@ -1,3 +1,21 @@
 <!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#06101d"><title>CruLox · Cargando</title><style>html,body{height:100%;margin:0}body{display:grid;place-items:center;background:#06101d;color:#d7f7ff;font:500 16px system-ui,sans-serif}main{text-align:center;max-width:330px;padding:28px}strong{color:#03d8ed;font-size:28px;letter-spacing:.14em}p{line-height:1.6;color:#9cbbca}</style></head><body><main id="crulox-boot"><strong>CRULOX</strong><p>Iniciando plataforma digital…</p></main><script>
-(async()=>{try{const urls=Array.from({length:18},(_,i)=>'./source/'+String(i).padStart(2,'0')+'.bin');const chunks=await Promise.all(urls.map(async url=>{const res=await fetch(url,{cache:'default'});if(!res.ok)throw Error('No se pudo cargar '+url);return new Uint8Array(await res.arrayBuffer())}));const total=chunks.reduce((n,a)=>n+a.byteLength,0);const bytes=new Uint8Array(total);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength}const html=new TextDecoder('utf-8',{fatal:true}).decode(bytes);if(!html.startsWith('<!DOCTYPE html>'))throw Error('Archivo inicial no válido');document.open();document.write(html);document.close()}catch(e){console.error('CruLox carga',e);document.querySelector('#crulox-boot p').textContent='No fue posible cargar CruLox. Comprueba tu conexión y vuelve a abrir la plataforma.'}})();
+(async()=>{try{const urls=Array.from({length:18},(_,i)=>'./source/'+String(i).padStart(2,'0')+'.bin');const chunks=await Promise.all(urls.map(async url=>{const res=await fetch(url,{cache:'default'});if(!res.ok)throw Error('No se pudo cargar '+url);return new Uint8Array(await res.arrayBuffer())}));const total=chunks.reduce((n,a)=>n+a.byteLength,0);const bytes=new Uint8Array(total);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength}const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');if(digest!=='339ae3ac66ddd4444d1ab3ccd437d41043f4b4e3d3a0ea91042da689824da2bc')throw Error('Integridad inicial no válida');let storefront=new TextDecoder('utf-8',{fatal:true}).decode(bytes);if(!storefront.startsWith('<!DOCTYPE html>'))throw Error('Archivo inicial no válido');
+// The storefront never authenticates administrative accounts. Preserve the
+// existing visual storefront and historical source-integrity checks while
+// disabling obsolete, browser-local administrative credential material.
+const disabledVerifier='-'.repeat(64); // never a SHA-256 hexadecimal digest
+for(const name of ['ADMIN_PASSWORD_HASH','NP_TEMP_ADMIN_HASH','ADMIN_HASH_V106','OWNER_PASSWORD_SHA256']){
+  const pattern=new RegExp("(const "+name+"\\s*=\\s*)[\"'][a-fA-F0-9]{64}[\"']", 'g');
+  if([...storefront.matchAll(pattern)].length!==1)throw Error('Legacy storefront verifier changed: '+name);
+  storefront=storefront.replace(pattern,(_,prefix)=>prefix+JSON.stringify(disabledVerifier));
+}
+function replaceStoreOnce(before,after){
+  if(storefront.split(before).length!==2)throw Error('Storefront isolation baseline changed');
+  storefront=storefront.replace(before,after);
+}
+replaceStoreOnce("if(temp&&norm(identity)===norm(temp.email)&&hash===temp.passwordHash)","if(false)");
+replaceStoreOnce("if(persisted?.active&&normId(persisted.email)===normId(ADMIN_EMAIL_V106))","if(false)");
+replaceStoreOnce("function lockStore(){","function lockStore(){\n    try {\n      for(const key of ['jm_digital_v1_admin_auth','np_admin_persist_v106']) localStorage.removeItem(key);\n      const localSession=JSON.parse(localStorage.getItem('jm_digital_v1_session')||'null');\n      if(localSession && ['admin','agent','owner'].includes(localSession.role)) localStorage.removeItem('jm_digital_v1_session');\n      if(typeof state!=='undefined' && state.session && ['admin','agent','owner'].includes(state.session.role)) state.session=null;\n    } catch(_error){}");
+
+document.open();document.write(storefront);document.close()}catch(e){console.error('CruLox carga',e);document.querySelector('#crulox-boot p').textContent='No fue posible cargar CruLox. Comprueba tu conexión y vuelve a abrir la plataforma.'}})();
 </script></body></html>
